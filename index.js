@@ -86,6 +86,11 @@ const connection = mysql.createPool({
 
   enableKeepAlive: true,
   keepAliveInitialDelay: 0,
+  connectTimeout: 5000,
+});
+
+connection.on("error", (error) => {
+  console.error("MySQL Pool Error:", error.message);
 });
 
 /* ======================================================
@@ -183,22 +188,33 @@ const getRandomUser = () => {
   ];
 };
 
+function setDatabaseErrorFlash(res, message) {
+  if (!res.locals.error || res.locals.error.length === 0) {
+    res.locals.error = [
+      message ||
+        "Database is temporarily unavailable. Database operations are currently paused.",
+    ];
+  }
+}
+
 // Home Page
 app.get("/", (req, res) => {
   let q = "select count(*) from user";
   try {
     connection.query(q, (err, result) => {
       if (err) {
-        console.log(err);
-        return res.send("Database error");
+        console.error("Home Page Database Error:", err.message);
+        setDatabaseErrorFlash(res);
+        return res.render("./features/home", { count: "--" });
       }
 
       let count = result[0]["count(*)"];
       res.render("./features/home", { count });
     });
   } catch (err) {
-    console.log(err);
-    res.send("some error in database!");
+    console.error("Home Page Database Error:", err.message);
+    setDatabaseErrorFlash(res);
+    res.render("./features/home", { count: "--" });
   }
 });
 
@@ -283,8 +299,17 @@ app.get("/user", (req, res) => {
 
   connection.query(countQuery, queryParameters, (countError, countResult) => {
     if (countError) {
-      console.error(countError);
-      return res.status(500).send("Database Error");
+      console.error("User Listing Count Error:", countError.message);
+      setDatabaseErrorFlash(
+        res,
+        "Database is temporarily unavailable. Unable to load users right now.",
+      );
+      return res.render("./features/user", {
+        users: [],
+        currentPage: 1,
+        totalPages: 0,
+        search: search || "",
+      });
     }
 
     const totalUsers = countResult[0].total;
@@ -296,8 +321,17 @@ app.get("/user", (req, res) => {
 
     connection.query(baseQuery, finalParameters, (userError, users) => {
       if (userError) {
-        console.error(userError);
-        return res.status(500).send("Database Error");
+        console.error("User Listing Query Error:", userError.message);
+        setDatabaseErrorFlash(
+          res,
+          "Database is temporarily unavailable. Unable to load users right now.",
+        );
+        return res.render("./features/user", {
+          users: [],
+          currentPage: 1,
+          totalPages: 0,
+          search: search || "",
+        });
       }
 
       res.render("./features/user", {
@@ -321,8 +355,12 @@ app.get("/user/:id/edit", (req, res) => {
 
   connection.query(query, [id], (error, result) => {
     if (error) {
-      console.error(error);
-      return res.status(500).send("Database Error");
+      console.error("Edit Page Database Error:", error.message);
+      req.flash(
+        "error",
+        "Database is temporarily unavailable. Unable to load user details.",
+      );
+      return res.redirect("/user");
     }
 
     if (result.length === 0) {
@@ -347,8 +385,12 @@ app.get("/user/:id/delete", (req, res) => {
 
   connection.query(query, [id], (error, result) => {
     if (error) {
-      console.error(error);
-      return res.status(500).send("Database Error");
+      console.error("Delete Page Database Error:", error.message);
+      req.flash(
+        "error",
+        "Database is temporarily unavailable. Unable to load user details.",
+      );
+      return res.redirect("/user");
     }
 
     if (result.length === 0) {
@@ -395,8 +437,11 @@ app.patch("/user/:id", (req, res) => {
     connection.query(updateQuery, [updatedUsername, id], (updateError) => {
       if (updateError) {
         console.error(updateError);
-        req.flash("error", "Failed to update user.");
-        return res.redirect(`/user/${id}/edit`);
+        req.flash(
+          "error",
+          "Database is temporarily unavailable. Failed to update user.",
+        );
+        return res.redirect("/user");
       }
 
       req.flash("success", "User updated successfully!");
@@ -472,8 +517,11 @@ app.delete("/user/:id", (req, res) => {
     connection.query(deleteQuery, [id], (deleteError) => {
       if (deleteError) {
         console.error(deleteError);
-        req.flash("error", "Failed to delete user.");
-        return res.redirect(`/user/${id}/delete`);
+        req.flash(
+          "error",
+          "Database is temporarily unavailable. Failed to delete user.",
+        );
+        return res.redirect("/user");
       }
 
       req.flash("success", "User deleted successfully!");
@@ -498,8 +546,13 @@ app.use((error, req, res, next) => {
   console.error("Global Error:");
   console.error(error);
 
-  req.flash("error", "Something went wrong.");
+  setDatabaseErrorFlash(res, "Something went wrong.");
 
+  if (req.path === "/") {
+    return res.status(500).render("./features/home", { count: "--" });
+  }
+
+  req.flash("error", "Something went wrong.");
   res.status(500).redirect("/");
 });
 
