@@ -71,12 +71,25 @@ app.use(
    MySQL Connection Pool
 ====================================================== */
 
+const useSsl =
+  process.env.MYSQL_SSL === "true" ||
+  (process.env.MYSQLHOST && process.env.MYSQLHOST.includes("tidbcloud.com"));
+
 const connection = mysql.createPool({
   host: process.env.MYSQLHOST,
   user: process.env.MYSQLUSER,
   password: process.env.MYSQLPASSWORD,
   database: process.env.MYSQLDATABASE,
   port: process.env.MYSQLPORT,
+
+  ...(useSsl
+    ? {
+        ssl: {
+          minVersion: "TLSv1.2",
+          rejectUnauthorized: true,
+        },
+      }
+    : {}),
 
   waitForConnections: true,
   connectionLimit: 10,
